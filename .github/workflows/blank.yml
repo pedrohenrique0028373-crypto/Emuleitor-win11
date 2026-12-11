@@ -1,0 +1,180 @@
+name: PC Virtual Emulator (HTML)
+
+on:
+  workflow_dispatch:
+    inputs:
+      instance_number:
+        description: 'Instance Number (1-10)'
+        required: true
+        default: '1'
+        type: string
+
+jobs:
+  emulate-pc:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: System Information
+      run: |
+        Write-Host "=== VIRTUAL PC EMULATOR ===" -ForegroundColor Green
+        Write-Host "Instance Number: ${{ github.event.inputs.instance_number }}" -ForegroundColor Yellow
+
+    # ============================================================
+    # 1. DEEP GPU SPOOFING (simula RTX 3060 no registro do Windows)
+    # ============================================================
+    - name: GPU Spoofing (RTX 3060)
+      run: |
+        Write-Host "[1/5] Simulando Hardware NVIDIA RTX 3060..." -ForegroundColor Cyan
+        $gpuRegPath = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be2fd79}"
+
+        foreach ($sub in @("0000", "0001")) {
+          $fullPath = "$gpuRegPath\$sub"
+          if (-not (Test-Path $fullPath)) { New-Item -Path $fullPath -Force | Out-Null }
+
+          New-ItemProperty -Path $fullPath -Name "DriverDesc" -Value "NVIDIA GeForce RTX 3060" -PropertyType String -Force -ErrorAction SilentlyContinue
+          New-ItemProperty -Path $fullPath -Name "HardwareInformation.DeviceDesc" -Value "NVIDIA GeForce RTX 3060" -PropertyType String -Force -ErrorAction SilentlyContinue
+          New-ItemProperty -Path $fullPath -Name "FriendlyName" -Value "NVIDIA GeForce RTX 3060" -PropertyType String -Force -ErrorAction SilentlyContinue
+          New-ItemProperty -Path $fullPath -Name "ProviderName" -Value "NVIDIA" -PropertyType String -Force -ErrorAction SilentlyContinue
+        }
+
+    # ============================================================
+    # 2. OTIMIZAÇÕES DE PERFORMANCE (CPU, RAM, Latência, Rede)
+    # ============================================================
+    - name: Ultra Performance Tweaks
+      run: |
+        Write-Host "[2/5] Otimizando CPU, RAM e Latência..." -ForegroundColor Cyan
+        powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
+        Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 1 -ErrorAction SilentlyContinue
+        Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'MenuShowDelay' -Value '0' -ErrorAction SilentlyContinue
+        Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'MouseHoverTime' -Value '1' -ErrorAction SilentlyContinue
+        netsh int tcp set global autotuninglevel=normal | Out-Null
+        netsh int tcp set global chimney=enabled | Out-Null
+
+    # ============================================================
+    # 3. COLETA DE HARDWARE EMULADO/REAL (para exibir no HTML)
+    # ============================================================
+    - name: Collect Hardware Info
+      run: |
+        Write-Host "[3/5] Coletando informações de hardware..." -ForegroundColor Cyan
+
+        $cpu = (Get-CimInstance Win32_Processor).Name
+        $cores = (Get-CimInstance Win32_Processor).NumberOfCores
+        $threads = (Get-CimInstance Win32_Processor).NumberOfLogicalProcessors
+        $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 2)
+        $os = (Get-CimInstance Win32_OperatingSystem).Caption
+        $arch = $env:PROCESSOR_ARCHITECTURE
+        $gpu = (Get-CimInstance Win32_VideoController).Name -join ", "
+
+        # Guardando no GITHUB_ENV para usar nos próximos steps
+        echo "EMU_CPU=$cpu" >> $env:GITHUB_ENV
+        echo "EMU_CORES=$cores" >> $env:GITHUB_ENV
+        echo "EMU_THREADS=$threads" >> $env:GITHUB_ENV
+        echo "EMU_RAM=$ramGB GB" >> $env:GITHUB_ENV
+        echo "EMU_OS=$os" >> $env:GITHUB_ENV
+        echo "EMU_ARCH=$arch" >> $env:GITHUB_ENV
+        echo "EMU_GPU=$gpu" >> $env:GITHUB_ENV
+
+    # ============================================================
+    # 4. GERAÇÃO DO HTML DE EMULAÇÃO (painel do PC Virtual)
+    # ============================================================
+    - name: Generate HTML Emulator Page
+      run: |
+        Write-Host "[4/5] Gerando página HTML do PC virtual..." -ForegroundColor Cyan
+
+        $html = @"
+        <!DOCTYPE html>
+        <html lang="pt-BR">
+        <head>
+          <meta charset="UTF-8">
+          <title>PC Virtual Emulator - Instance ${{ github.event.inputs.instance_number }}</title>
+          <style>
+            * { margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', sans-serif; }
+            body {
+              background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+              color:#e6edf3; min-height:100vh; padding:40px;
+            }
+            h1 { text-align:center; margin-bottom:8px; color:#58a6ff; }
+            .sub { text-align:center; color:#8b949e; margin-bottom:30px; }
+            .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:20px; max-width:1100px; margin:0 auto; }
+            .card {
+              background:rgba(255,255,255,0.05); border:1px solid rgba(88,166,255,0.3);
+              border-radius:14px; padding:22px; backdrop-filter: blur(6px);
+              transition:.3s;
+            }
+            .card:hover { transform:translateY(-4px); border-color:#58a6ff; box-shadow:0 8px 24px rgba(88,166,255,.25); }
+            .card .label { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:#8b949e; }
+            .card .value { font-size:20px; font-weight:600; margin-top:8px; color:#fff; }
+            .badge { display:inline-block; background:#1f6feb; padding:4px 12px; border-radius:20px; font-size:12px; margin-top:6px;}
+            .status { text-align:center; margin-top:36px; }
+            .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:#3fb950; margin-right:8px; animation:pulse 1.5s infinite; }
+            @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.4;} }
+            footer { text-align:center; color:#8b949e; margin-top:40px; font-size:13px; }
+          </style>
+        </head>
+        <body>
+          <h1>🖥️ PC Virtual Emulator</h1>
+          <p class="sub">Instance #${{ github.event.inputs.instance_number }} — Runtime ID: ${{ github.run_id }}</p>
+
+          <div class="grid">
+            <div class="card"><div class="label">CPU</div><div class="value">${{ env.EMU_CPU }}</div></div>
+            <div class="card"><div class="label">Núcleos / Threads</div><div class="value">${{ env.EMU_CORES }} / ${{ env.EMU_THREADS }}</div></div>
+            <div class="card"><div class="label">Memória RAM</div><div class="value">${{ env.EMU_RAM }}</div></div>
+            <div class="card"><div class="label">Sistema Operacional</div><div class="value">${{ env.EMU_OS }}</div></div>
+            <div class="card"><div class="label">Arquitetura</div><div class="value">${{ env.EMU_ARCH }}</div></div>
+            <div class="card"><div class="label">GPU (emulada)</div><div class="value">${{ env.EMU_GPU }}</div><span class="badge">SPOOFED → RTX 3060</span></div>
+          </div>
+
+          <div class="status">
+            <p><span class="dot"></span>PC virtual em execução — heartbeat ativo</p>
+          </div>
+
+          <footer>EnigMano Virtual PC · Gerado em $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')</footer>
+        </body>
+        </html>
+        "@
+
+        # Salvando o HTML
+        New-Item -ItemType Directory -Path "emulator" -Force | Out-Null
+        $html | Out-File -FilePath "emulator\index.html" -Encoding UTF8
+
+        # Gerando também um JSON de status
+        $status = @{
+          instance = "${{ github.event.inputs.instance_number }}"
+          run_id = "${{ github.run_id }}"
+          status = "running"
+          cpu = "${{ env.EMU_CPU }}"
+          gpu = "${{ env.EMU_GPU }}"
+          ram = "${{ env.EMU_RAM }}"
+          timestamp = (Get-Date -Format 'o')
+        } | ConvertTo-Json
+        $status | Out-File -FilePath "emulator\status.json" -Encoding UTF8
+
+    # ============================================================
+    # 5. UPLOAD DO ARTEFATO (HTML + JSON para baixar/visualizar)
+    # ============================================================
+    - name: Upload Emulator Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: pc-virtual-instance-${{ github.event.inputs.instance_number }}
+        path: emulator/
+        retention-days: 7
+
+    # ============================================================
+    # 6. KEEP ALIVE (mantém a instância "rodando" por até 6h)
+    # ============================================================
+    - name: Keep Session Alive
+      run: |
+        Write-Host "`n=== VIRTUAL PC EMULATOR ACTIVE ===" -ForegroundColor Green
+        Write-Host "PC Virtual está rodando em modo emulação!" -ForegroundColor Cyan
+
+        $counter = 0
+        while ($true) {
+          $counter++
+          $uptime = (Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+          Write-Host "Heartbeat #$counter | Uptime: $([math]::Round($uptime.TotalMinutes,1)) min | $(Get-Date -Format 'HH:mm:ss')" -ForegroundColor Green
+          Start-Sleep -Seconds 60
+        }
